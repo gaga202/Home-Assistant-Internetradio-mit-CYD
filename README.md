@@ -1,4 +1,4 @@
-# CYD-Internetradio
+# Home-Assistant Internetradio mit CYD
 
 Internetradio auf dem **ESP32-2432S028R** („Cheap Yellow Display", CYD) mit Touch-Bedienung, 10 Senderspeichern, Konfigurationsseite im Browser und vollständiger **Home-Assistant-Einbindung per MQTT-Autodiscovery**.
 
@@ -156,7 +156,11 @@ Hinweise:
 
 ## Hochladen
 
-1. Den Ordner `CYD_InternetRadio` mit allen Dateien in den Sketchbook-Ordner kopieren. Der Ordnername muss zum Namen der `.ino`-Datei passen.
+1. Das Projekt in den Sketchbook-Ordner holen. **Der Ordner muss `CYD_InternetRadio` heißen** – genau wie die `.ino`-Datei, sonst verweigert die Arduino IDE das Öffnen. Beim Klonen deshalb den Zielordner angeben:
+   ```
+   git clone https://github.com/gaga202/Home-Assistant-Internetradio-mit-CYD.git CYD_InternetRadio
+   ```
+   Beim Herunterladen als ZIP den entpackten Ordner entsprechend umbenennen.
 2. `CYD_InternetRadio.ino` in der Arduino IDE öffnen.
 3. Optional die Anpassungen aus [Anpassungen im Quelltext](#anpassungen-im-quelltext) vornehmen.
 4. **Hochladen** (Pfeil-Symbol). Kompilieren dauert beim ersten Mal einige Minuten.
