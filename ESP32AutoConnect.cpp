@@ -36,6 +36,10 @@
  *                Verbindung nicht, startet der offene Access Point
  *                "AutoConnectAP"; nach dem Absenden auf 192.168.4.1 startet
  *                das Radio neu und verbindet sich mit dem gewählten WLAN.
+ *              - Mit gespeicherten WLAN-Daten bis zu 3 Verbindungsversuche à
+ *                20 s, bevor das Portal startet. Das Portal gibt dann nach
+ *                5 Minuten ohne Eingabe auf und startet das Radio neu, damit es
+ *                nach einem kurzen WLAN-Ausfall nicht für immer hängen bleibt.
  */
 #include "ESP32AutoConnect.h"
 #include "query.h"
@@ -45,6 +49,11 @@ extern LGFX lcd;
 
 const bool RW_MODE = false;
 const bool RO_MODE = true;
+
+// Verbindungsaufbau mit gespeicherten WLAN-Daten (siehe autoConnect())
+const int           WLAN_CONNECT_ATTEMPTS   = 3;        // Versuche vor dem Portal
+const unsigned long WLAN_CONNECT_TIMEOUT_MS = 20000;    // je Versuch
+const unsigned long PORTAL_TIMEOUT_MS       = 300000;   // Portal max. 5 min, dann Neustart
 
 
 /**
@@ -80,7 +89,7 @@ bool ESP32AutoConnect::weAreConnectedToWLAN(String ssid, String password)
   WiFi.setHostname(_hostname.c_str()); // set hostname first
   WiFi.mode(WIFI_STA);
   WiFi.begin(ssid, password);
-  return (WiFi.waitForConnectResult() != WL_CONNECTED) ? false : true;
+  return (WiFi.waitForConnectResult(WLAN_CONNECT_TIMEOUT_MS) != WL_CONNECTED) ? false : true;
 }
 
 
@@ -201,16 +210,28 @@ void notFound1(AsyncWebServerRequest *request)
 void ESP32AutoConnect::autoConnect()
 {
   bool notConnected = true;
+  bool haveCredentials = credentialsAreAvailable();
 
-  if (credentialsAreAvailable())
+  if (haveCredentials)
   {
-    if (weAreConnectedToWLAN(_ssid, _password))
+    // Mehrere Versuche: Ein einzelner Aussetzer (Router startet gerade neu,
+    // Funkstörung) soll das Radio nicht ins Einrichtungsportal schicken.
+    for (int attempt = 1; attempt <= WLAN_CONNECT_ATTEMPTS && notConnected; attempt++)
     {
-      lcd.printf("\nConnected to your WLAN\n%s\n as host\n%s", WiFi.SSID(), WiFi.getHostname());
-      notConnected = false;
-      vTaskDelay(pdMS_TO_TICKS(2000));
+      if (weAreConnectedToWLAN(_ssid, _password))
+      {
+        lcd.printf("\nConnected to your WLAN\n%s\n as host\n%s", WiFi.SSID(), WiFi.getHostname());
+        notConnected = false;
+        vTaskDelay(pdMS_TO_TICKS(2000));
+      }
+      else
+      {
+        Serial.printf("WLAN %s: keine Verbindung (Versuch %d/%d)\n", _ssid.c_str(), attempt, WLAN_CONNECT_ATTEMPTS);
+        WiFi.disconnect();
+        delay(2000);
+      }
     }
-    else
+    if (notConnected)
     {
       lcd.printf("\nCould not connect to the stored WLAN %s, try again or select another network.", _ssid.c_str());
       requestCredentialsAndRestart();
@@ -221,7 +242,21 @@ void ESP32AutoConnect::autoConnect()
     log_e("==> No WiFi credentials available");
     requestCredentialsAndRestart();
   }
-  // The next line prevents the main loop from being entered 
-  // before a connection has been established. 
-  while (notConnected) { delay(100); }  
+  if (notConnected) Serial.println("WLAN-Einrichtungsportal AutoConnectAP aktiv (http://192.168.4.1)");
+
+  // The next line prevents the main loop from being entered
+  // before a connection has been established.
+  // Sind WLAN-Daten gespeichert (das WLAN war nur gerade nicht erreichbar),
+  // wartet das Portal nicht ewig: Nach PORTAL_TIMEOUT_MS startet das Radio
+  // neu und versucht es erneut. Ohne gespeicherte Daten wartet es weiter.
+  unsigned long portalStart = millis();
+  while (notConnected)
+  {
+    delay(100);
+    if (haveCredentials && millis() - portalStart > PORTAL_TIMEOUT_MS)
+    {
+      Serial.println("Portal ohne Eingabe: Neustart, neuer Verbindungsversuch");
+      ESP.restart();
+    }
+  }
 }

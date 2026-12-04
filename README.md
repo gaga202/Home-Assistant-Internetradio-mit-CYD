@@ -37,7 +37,7 @@ Das Projekt basiert auf dem Internetradio von **Charles Geiser** (<https://www.d
 - **Konfigurationsseite** `http://<IP-des-Radios>/` für Sender, MQTT und WLAN
 - **Home Assistant**: Alle Bedienelemente und Anzeigen erscheinen automatisch als Gerät (MQTT-Discovery)
 - Optionaler Ein/Aus-Taster
-- Robustheit: Stream-Überwachung mit automatischem Neuaufbau, Task-Watchdog, Last-Will-Verfügbarkeit in HA, Anzeige des letzten Neustartgrunds
+- Robustheit: Stream-Überwachung mit automatischem Neuaufbau, Task-Watchdog, Last-Will-Verfügbarkeit in HA, Anzeige des letzten Neustartgrunds samt Programmstelle; nach einem Absturz läuft das Radio mit Sender, Lautstärke und Ein/Aus-Zustand wie vorher weiter
 
 ---
 
@@ -205,7 +205,7 @@ Beim ersten Start sind 7 deutsche Sender vorbelegt. Auf **http://&lt;IP&gt;/** l
 
 ### 4. Einschalten
 
-Das Radio startet immer **ausgeschaltet** (Display dunkel). Einschalten auf eine dieser Arten:
+Nach dem Einstecken startet das Radio **ausgeschaltet** (Display dunkel). Nach einem Absturz oder einem Neustart durch die Software (z.B. nach Änderung der MQTT-Einstellungen) läuft es dagegen mit demselben Sender, derselben Lautstärke und demselben Ein/Aus-Zustand weiter wie vorher. Einschalten auf eine dieser Arten:
 - mit dem Ein/Aus-Taster,
 - in Home Assistant mit dem Schalter *Ein/Aus*,
 - auf der Konfigurationsseite mit ▶ neben einem Sender.
@@ -428,9 +428,9 @@ Die vorbelegten Sender und MQTT-Standardwerte gelten nur, solange im Flash noch 
 | Keine Titelanzeige | Der Sender schickt keine ICY-Metadaten, oder die URL ist `https://` |
 | Gerät erscheint nicht in HA | Broker-Daten auf der Konfigurationsseite prüfen (Status „verbunden"?). MQTT-Integration und Discovery in HA prüfen. |
 | WLAN gewechselt | Auf der Konfigurationsseite *WLAN neu einrichten* wählen. Ist die Seite nicht mehr erreichbar: Kommt das Radio nicht ins gespeicherte WLAN, öffnet es von selbst wieder das Portal `AutoConnectAP`. |
-| Radio zeigt nach Stromausfall das Portal | Das Radio war schneller als der Router und kam nicht ins WLAN. Radio aus- und wieder einstecken, sobald das WLAN läuft – die gespeicherten Daten sind noch da. |
+| Radio zeigt nach Stromausfall das Portal | Das Radio war schneller als der Router und kam nach drei Versuchen nicht ins WLAN. Sind WLAN-Daten gespeichert, startet es nach 5 Minuten ohne Eingabe von selbst neu und versucht es erneut; die gespeicherten Daten bleiben erhalten. Schneller geht es durch Aus- und Einstecken, sobald das WLAN läuft. |
 | Alles zurücksetzen | In der IDE *Erase All Flash Before Sketch Upload: Enabled* und hochladen. Danach die Einstellung wieder auf *Disabled* stellen. |
-| Unerwartete Neustarts | Sensor *Letzter Neustart* in HA bzw. Ausgabe im seriellen Monitor. *Task-Watchdog* bedeutet, dass `loop()` länger als 15 s hing. Das Radio hat sich dann selbst neu gestartet. |
+| Unerwartete Neustarts | Sensor *Letzter Neustart* in HA bzw. Ausgabe im seriellen Monitor. *Task-Watchdog* bedeutet, dass `loop()` länger als 30 s hing; in Klammern steht, wo, z.B. *Task-Watchdog (Stream lesen)*. Das Radio startet sich dann selbst neu und läuft wie vorher weiter. Stürzt es mehr als dreimal hintereinander ab, ohne zwei Minuten stabil zu laufen, bleibt es aus, damit es nicht endlos neu startet. |
 
 ---
 

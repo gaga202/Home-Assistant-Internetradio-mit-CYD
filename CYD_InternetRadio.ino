@@ -167,6 +167,18 @@
     .intr_priority = 0,             \
 }
 
+// Zeitlimit für Verbindungsaufbau und Lesen des Streams verkürzen
+// AudioTools wartet standardmässig bis zu 60 s (URL_CLIENT_TIMEOUT) auf den
+// Verbindungsaufbau, die HTTP-Antwort und auf Daten. Hängt ein Sender, steht
+// loop() so lange still: Der Watchdog löst aus, bevor die Stream-Überwachung
+// (copyAndWatchStream) eingreifen kann. Das Makro gilt für ESP32 ohne
+// #ifndef und lässt sich nicht vorab setzen; deshalb wird AudioConfig.h zuerst
+// eingebunden und das Makro danach ersetzt (die Datei hat einen Include-Guard,
+// URLStream.h liest den neuen Wert). Die Bibliothek bleibt unverändert.
+#include "AudioConfig.h"
+#undef  URL_CLIENT_TIMEOUT
+#define URL_CLIENT_TIMEOUT 4000     // ms je Schritt (Verbinden, Antwort, Daten)
+
 #include "AudioTools.h"
 #include "AudioCodecs/CodecMP3Helix.h"
 #include "ESP32AutoConnect.h"
@@ -200,9 +212,10 @@ bool debug = false;      // true = Debug-Ausgaben auf Serial (siehe log_it)
 // --- Watchdog ---------------------------------------------------------------
 // Task-Watchdog von ESP-IDF: Kommt loop() länger als WDT_TIMEOUT_MS nicht bei
 // esp_task_wdt_reset() vorbei, löst er einen Panic aus und das Gerät startet
-// sauber neu. Muss länger sein als ein Senderwechsel (url.begin() kann
-// einige Sekunden dauern).
-const uint32_t WDT_TIMEOUT_MS = 15000;
+// sauber neu. Muss deutlich länger sein als ein Senderwechsel: url.begin()
+// kann DNS-Abfrage + Verbinden + HTTP-Antwort + erste Daten dauern, je bis
+// URL_CLIENT_TIMEOUT (siehe oben), zusammen also gut 15 s.
+const uint32_t WDT_TIMEOUT_MS = 30000;
 
 // Stream-Überwachung: Kommen bei eingeschaltetem Radio STREAM_STALL_MS lang
 // keine Daten, wird der Stream neu gestartet; nach STREAM_MAX_RETRIES
@@ -247,7 +260,7 @@ int   currentStation = 0;          // Index des Senderspeichers (0..9), aus Pref
 float currentVolume  = 0.33;       // Lautstärke 0.0 .. 1.0, ebenfalls aus Prefs
 float savedvol       = 0;          // Lautstärke vor dem Stummschalten
 bool  mute           = false;
-bool  power          = false;      // Gerät startet ausgeschaltet
+bool  power          = false;      // nach dem Einschalten aus (nach Absturz: siehe restoreRuntimeState)
 int   BtnState       = LOW;        // letzter Zustand des Ein/Aus-Tasters
 
 unsigned long mqttIgnoreUntil    = 0;      // bis hierhin MQTT-Befehle ignorieren
@@ -265,12 +278,48 @@ unsigned long streamLastData = 0;  // Zeitpunkt der letzten Audiodaten
 int           streamRetries  = 0;  // Neustarts seit den letzten Daten
 bool          streamFailed   = false;  // aufgegeben, bis der Sender neu gewählt wird
 
+// --- Korrigierter MP3-Decoder -------------------------------------------------
+// Fehler in libhelix 0.1 (MP3DecoderHelix::findSynchWord): Bei einer Suche ab
+// offset wird die Fundstelle mit "result - offset" statt "result + offset"
+// zurückgegeben. Nach einem beschädigten MP3-Frame sucht der Decoder ab Byte 4
+// das nächste Synchronwort; liegt es genau 4 Bytes dahinter (Byte 8), ergibt
+// das 0. Der Decoder entfernt dann 0 Bytes und dekodiert denselben kaputten
+// Frame endlos (Schleife in CommonHelix::writeChunk) -> loop() hängt, nach
+// WDT_TIMEOUT_MS startet der Watchdog neu ("Task-Watchdog (Stream lesen)",
+// zufällig etwa alle paar Minuten, je nach Sender und Empfang).
+// Abhilfe ohne Änderung der Bibliothek: findSynchWord() ist virtuell und wird
+// hier korrigiert; FixedMP3DecoderHelix setzt den korrigierten Decoder in den
+// AudioTools-Wrapper ein (dessen Member mp3 und filter sind protected).
+class FixedHelixMP3 : public libhelix::MP3DecoderHelix
+{
+  protected:
+    int findSynchWord(int offset = 0) override
+    {
+      if (offset > frame_buffer.available()) return -1;
+      int result = MP3FindSyncWord(frame_buffer.data() + offset,
+                                   frame_buffer.available() - offset);
+      if (result < 0) return result;
+      return result + offset;                 // Position ab Pufferanfang
+    }
+};
+
+class FixedMP3DecoderHelix : public MP3DecoderHelix
+{
+  public:
+    FixedMP3DecoderHelix()
+    {
+      delete mp3;                             // vom Basiskonstruktor angelegt
+      mp3 = new FixedHelixMP3();
+      filter.setDecoder(mp3);
+    }
+};
+
 // --- Audio-Kette: url -> copier -> dec (MP3) -> volume -> i2s -> DAC --------
 I2SConfig          config;
 ICYStream          url(1024);      // HTTP-Stream mit ICY-Metadaten (URLStream hätte keine)
 I2SStream          i2s;            // Ausgabe an den externen DAC
 VolumeStream       volume(i2s);    // Lautstärkeregelung vor der Ausgabe
-EncodedAudioStream dec(&volume, new MP3DecoderHelix());  // MP3-Decoder
+EncodedAudioStream dec(&volume, new FixedMP3DecoderHelix());  // MP3-Decoder (korrigiert, s.o.)
 StreamCopy         copier(dec, url);                     // kopiert Daten vom Stream zum Decoder
 
 // --- Netzwerk ---------------------------------------------------------------
@@ -344,20 +393,125 @@ static void initWatchdog()
   esp_task_wdt_add(NULL);         // aktuellen Task (loop) überwachen
 }
 
-/** Meldet einen Grund für den letzten Neustart (Watchdog, Absturz ...). */
+// --- Absturzdiagnose ----------------------------------------------------------
+// loop() merkt sich in einem Speicher, der einen Neustart übersteht (RTC-RAM,
+// wird beim Booten nicht gelöscht), den gerade bearbeiteten Abschnitt. Löst der
+// Watchdog aus, steht nach dem Neustart fest, wo loop() hing; das erscheint
+// im Sensor "Letzter Neustart", z.B. "Task-Watchdog (Stream lesen)".
+enum LoopStage : uint32_t
+{
+  ST_NONE, ST_BUTTON, ST_STATUS, ST_CLOCK, ST_TOUCH,
+  ST_STREAM_READ, ST_STREAM_START, ST_STREAM_STOP,
+  ST_MQTT_CONNECT, ST_MQTT_LOOP, ST_DISCOVERY, ST_WEB,
+  ST_COUNT
+};
+static const char *const STAGE_NAMES[ST_COUNT] =
+{
+  "unbekannt", "Taster", "Status", "Uhr", "Touch",
+  "Stream lesen", "Stream starten", "Stream stoppen",
+  "MQTT verbinden", "MQTT empfangen", "HA-Discovery", "Webseite",
+};
+static const uint32_t STAGE_MAGIC = 0x5A17C0DE;   // RTC-Inhalt gültig?
+RTC_NOINIT_ATTR static uint32_t rtcStage;         // aktueller Abschnitt von loop()
+RTC_NOINIT_ATTR static uint32_t rtcStageMagic;
+static uint32_t lastStage = ST_NONE;              // Abschnitt beim letzten Absturz
+
+// Parameter bewusst uint32_t statt LoopStage: Die Arduino-IDE setzt automatisch
+// erzeugte Funktionsprototypen an den Dateianfang, vor die enum-Definition.
+static inline void setStage(uint32_t s) { rtcStage = s; }
+
+/** Übernimmt beim Start den Abschnitt, in dem das Programm zuletzt stand. */
+static void captureLastStage()
+{
+  if (rtcStageMagic == STAGE_MAGIC && rtcStage < ST_COUNT) lastStage = rtcStage;
+  rtcStageMagic = STAGE_MAGIC;
+  rtcStage      = ST_NONE;
+}
+
+// --- Zustand über einen Neustart retten ----------------------------------------
+// Nach dem Einschalten startet das Radio aus. Startet es dagegen wegen eines
+// Absturzes (Watchdog, Panic) oder per Software neu (z.B. nach Änderung der
+// MQTT-Einstellungen), soll es so weiterlaufen wie vorher. loop() schreibt den
+// Zustand dafür laufend in den RTC-RAM, setup() übernimmt ihn von dort.
+// Schutz vor einer Absturzschleife: Stürzt das Radio mehr als
+// MAX_CRASH_RESTORES Mal hintereinander ab, ohne STABLE_RUN_MS lang zu
+// laufen, bleibt es nach dem nächsten Neustart aus.
+const int           MAX_CRASH_RESTORES = 3;
+const unsigned long STABLE_RUN_MS      = 120000;
+
+struct RuntimeState
+{
+  uint32_t magic;          // STAGE_MAGIC = Inhalt gültig
+  uint8_t  power;
+  uint8_t  mute;
+  int16_t  station;
+  float    volume;
+  uint8_t  crashes;        // Abstürze in Folge ohne stabile Laufzeit
+};
+RTC_NOINIT_ATTR static RuntimeState rtcState;
+
+/** Merkt sich den aktuellen Zustand (aus loop(), kostet praktisch nichts). */
+static void saveRuntimeState()
+{
+  rtcState.magic   = STAGE_MAGIC;
+  rtcState.power   = power;
+  rtcState.mute    = mute;
+  rtcState.station = currentStation;
+  rtcState.volume  = currentVolume;
+  if (rtcState.crashes && millis() > STABLE_RUN_MS) rtcState.crashes = 0;
+}
+
+/**
+ * Stellt nach einem Absturz oder Software-Neustart Ein/Aus, Sender,
+ * Lautstärke und Stummschaltung wieder her. Nach dem Einschalten, einem
+ * Upload oder Unterspannung bleibt es beim normalen Start (aus).
+ */
+static void restoreRuntimeState()
+{
+  esp_reset_reason_t r = esp_reset_reason();
+  bool crash   = r == ESP_RST_PANIC || r == ESP_RST_INT_WDT ||
+                 r == ESP_RST_TASK_WDT || r == ESP_RST_WDT;
+  bool restart = crash || r == ESP_RST_SW;
+  if (!restart || rtcState.magic != STAGE_MAGIC)
+  {
+    rtcState.magic   = STAGE_MAGIC;
+    rtcState.crashes = 0;
+    return;
+  }
+  if (crash) rtcState.crashes++;
+  else       rtcState.crashes = 0;
+
+  if (stationValid(rtcState.station)) currentStation = rtcState.station;
+  if (rtcState.volume >= 0.0f && rtcState.volume <= 1.0f) currentVolume = rtcState.volume;
+  mute  = rtcState.mute != 0;
+  power = rtcState.power != 0 && rtcState.crashes <= MAX_CRASH_RESTORES;
+  Serial.printf("Zustand nach Neustart wiederhergestellt: %s, Speicher %d, Lautstärke %.2f%s\n",
+                power ? "ein" : "aus", currentStation + 1, currentVolume, mute ? ", stumm" : "");
+}
+
+/**
+ * Meldet einen Grund für den letzten Neustart (Watchdog, Absturz ...). Bei
+ * einem Absturz steht in Klammern, welcher Abschnitt von loop() lief.
+ */
 static const char *resetReasonText()
 {
+  const char *r;
+  bool crash = false;
   switch (esp_reset_reason())
   {
-    case ESP_RST_POWERON:  return "Einschalten";
-    case ESP_RST_SW:       return "Software-Neustart";
-    case ESP_RST_PANIC:    return "Absturz (Panic)";
-    case ESP_RST_INT_WDT:  return "Interrupt-Watchdog";
-    case ESP_RST_TASK_WDT: return "Task-Watchdog";
-    case ESP_RST_WDT:      return "Watchdog";
-    case ESP_RST_BROWNOUT: return "Unterspannung";
-    default:               return "anderer Grund";
+    case ESP_RST_POWERON:  r = "Einschalten";        break;
+    case ESP_RST_SW:       r = "Software-Neustart";  break;
+    case ESP_RST_PANIC:    r = "Absturz (Panic)";    crash = true; break;
+    case ESP_RST_INT_WDT:  r = "Interrupt-Watchdog"; crash = true; break;
+    case ESP_RST_TASK_WDT: r = "Task-Watchdog";      crash = true; break;
+    case ESP_RST_WDT:      r = "Watchdog";           crash = true; break;
+    case ESP_RST_BROWNOUT: r = "Unterspannung";      break;
+    default:               r = "anderer Grund";      break;
   }
+  if (!crash || lastStage == ST_NONE) return r;
+  static char buf[64];
+  snprintf(buf, sizeof(buf), "%s (%s)", r, STAGE_NAMES[lastStage]);
+  return buf;
 }
 
 
@@ -633,6 +787,7 @@ void startPlaying(int station, float loudness)
   }
 
   if (audioRunning) stopPlaying();   // nie zweimal begin() ohne end()
+  setStage(ST_STREAM_START);
   i2s.begin(config);
   dec.begin();
   volume.begin(config);
@@ -651,6 +806,7 @@ void stopPlaying()
 {
   if (!audioRunning) return;
   audioRunning = false;
+  setStage(ST_STREAM_STOP);
   url.end();
   volume.end();
   dec.end();
@@ -1200,6 +1356,7 @@ void initPanels()
 
 void setup()
 {
+  captureLastStage();             // vor allem anderen: wo hing loop() vor dem Neustart?
   pinMode(buttonPin, INPUT);
   Serial.begin(115200);
 
@@ -1216,6 +1373,7 @@ void setup()
     currentStation = s >= 0 ? s : 0;
   }
   printPrefs();
+  restoreRuntimeState();                           // nach Absturz/Neustart: vorherigen Zustand übernehmen
 
   initESP32AutoConnect(server, prefs, hostName);   // WLAN verbinden (ggf. Portal, wartet)
   WiFi.setSleep(false);                            // kein Modem-Sleep: gleichmäßiger Datenfluss beim Streamen
@@ -1234,8 +1392,10 @@ void setup()
   client.setCallback(receivedCallback);
   tryMqttConnect();
 
-  // Audio vorbereiten. Das Gerät startet ausgeschaltet (power == false).
+  // Audio vorbereiten. Nach dem Einschalten ist power == false (Radio aus);
+  // nach einem Absturz/Neustart ggf. true, dann spielt der Sender sofort.
   initAudio();
+  if (mute) volumeSlider()->slideToValue(0.0);      // wiederhergestellte Stummschaltung anzeigen
   lcd.setBrightness(power ? 255 : 0);
 
   mqttIgnoreUntil = millis() + MQTT_IGNORE_TIME;   // retained Befehle beim Start verwerfen
@@ -1252,6 +1412,7 @@ void loop()
   unsigned long currentMillis = millis();
 
   // Ein/Aus-Taster: schaltet beim Loslassen um (Flanke HIGH -> LOW)
+  setStage(ST_BUTTON);
   if (digitalRead(buttonPin) == HIGH)
   {
     BtnState = HIGH;
@@ -1264,6 +1425,7 @@ void loop()
   }
 
   // Alle 10 s: Hintergrundbeleuchtung passend zu power setzen
+  setStage(ST_STATUS);
   if (currentMillis - status_previousMillis >= status_interval)
   {
     status_previousMillis = currentMillis;
@@ -1281,6 +1443,7 @@ void loop()
   }
 
   // Uhrzeit jede Sekunde aktualisieren
+  setStage(ST_CLOCK);
   if (!panelDateTime->isHidden() && waitDateTime.isOver())
   {
     panelDateTime->updateDateTime();
@@ -1289,6 +1452,7 @@ void loop()
   // Touch auswerten, ohne loop() anzuhalten (sonst läuft der Audiopuffer leer).
   // Abfrage alle TOUCH_POLL_MS; eine Berührung gilt erst als beendet, wenn
   // TOUCH_RELEASE_MS lang nichts gemessen wurde (Prellen des Touch-Controllers).
+  setStage(ST_TOUCH);
   static unsigned long lastTouchPoll = 0;
   static unsigned long lastTouchSeen = 0;
   static bool          touchActive   = false;
@@ -1309,21 +1473,27 @@ void loop()
   }
 
   // Audiodaten vom Stream zum Decoder kopieren
+  setStage(ST_STREAM_READ);
   copyAndWatchStream();
 
   // MQTT: Verbindung halten und eingehende Nachrichten verarbeiten
+  setStage(ST_MQTT_CONNECT);
   mqttReconnectIfNeeded();
+  setStage(ST_MQTT_LOOP);
   client.loop();
   if (haDiscoveryPending && client.connected())
   {
+    setStage(ST_DISCOVERY);
     haDiscoveryPending = false;
     haPublishDiscovery(client);
     publishAllStates();
   }
 
   // Eingaben der Konfigurationsseite
+  setStage(ST_WEB);
   processWebRequests();
 
   // Watchdog zurücksetzen
+  saveRuntimeState();
   esp_task_wdt_reset();
 }
