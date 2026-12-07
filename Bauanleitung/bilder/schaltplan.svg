@@ -50,7 +50,7 @@
   <line x1="80" y1="290" x2="200" y2="170" class="w"/>
   <text x="96" y="200" font-size="22">~</text>
   <text x="170" y="275" font-size="22">=</text>
-  <text x="82" y="163" class="t" font-size="13">AC/DC 5 V, ≥ 2 A</text>
+  <text x="82" y="163" class="t" font-size="13">AC/DC 5 V, 3 A</text>
   <text x="207" y="196" class="pin">+</text>
   <text x="207" y="256" class="pin">−</text>
 
