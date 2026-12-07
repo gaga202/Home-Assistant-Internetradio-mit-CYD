@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radio Lala – Internetradio mit CYD · Bauanleitung · CROFT-Works</title>
+<meta name="description" content="Bauanleitung: Internetradio mit dem ESP32 Cheap Yellow Display, Stereo-Verstärker, Ein/Aus-Taster und Home-Assistant-Anbindung über MQTT.">
+<style>
+/* Farben und Maße wie auf www.gluth.mobi (CROFT-Works) */
+:root{
+  --cw-accent:#1565d8; --cw-accent-2:#29a3ff; --cw-accent-3:#7c5cff;
+  --cw-grad:linear-gradient(135deg,#1565d8 0%,#29a3ff 55%,#7c5cff 100%);
+  --cw-navy:#0b2a63; --cw-ink:#0f1b33; --cw-muted:#5a6a86;
+  --cw-bg:#f5f7fb; --cw-bg-2:#eaf0f9; --cw-surface:#fff; --cw-line:#d9e2f0;
+  --cw-code-bg:#0d1630; --cw-warn:#c62828; --cw-warn-bg:#fff4f4;
+  --cw-radius:18px; --cw-radius-sm:12px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--cw-bg);color:var(--cw-ink);font:16px/1.65 Inter,"Segoe UI",system-ui,-apple-system,Arial,sans-serif}
+a{color:var(--cw-accent)}
+img{max-width:100%;height:auto;display:block}
+.cw-article{max-width:1180px;margin:0 auto;padding:40px 22px 60px}
+.cw-article__head{background:var(--cw-surface);border-radius:var(--cw-radius);padding:34px 36px;box-shadow:0 10px 30px rgba(11,42,99,.07);position:relative;overflow:hidden}
+.cw-article__head::before{content:"";position:absolute;inset:0 0 auto 0;height:6px;background:var(--cw-grad)}
+.cw-eyebrow{font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;font-weight:700;color:var(--cw-accent);margin:0 0 8px}
+.cw-article__title{font-size:clamp(1.9rem,3.6vw,2.7rem);line-height:1.15;margin:0 0 12px;color:var(--cw-navy);font-weight:800}
+.cw-lead{font-size:1.12rem;color:var(--cw-muted);margin:0 0 16px;max-width:60em}
+.cw-status{display:inline-flex;align-items:center;gap:8px;background:#e7f6ec;color:#1b7a3a;font-weight:700;font-size:.85rem;padding:5px 12px;border-radius:999px}
+.cw-status::before{content:"";width:8px;height:8px;border-radius:50%;background:#22a04b}
+.cw-tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.cw-tags span{background:var(--cw-bg-2);color:var(--cw-navy);font-size:.82rem;font-weight:600;padding:4px 10px;border-radius:999px}
+.cw-hero{margin:22px 0 0;border-radius:var(--cw-radius);overflow:hidden}
+.cw-article__layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:28px;margin-top:28px;align-items:start}
+.cw-prose{background:var(--cw-surface);border-radius:var(--cw-radius);padding:12px 36px 36px;box-shadow:0 10px 30px rgba(11,42,99,.05)}
+.cw-prose h2{color:var(--cw-navy);font-size:1.6rem;margin:42px 0 6px;padding-top:10px;scroll-margin-top:20px}
+.cw-prose h2 .cw-num{display:block;font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;color:var(--cw-accent);font-weight:700}
+.cw-prose h3{color:var(--cw-navy);font-size:1.18rem;margin:28px 0 6px}
+.cw-prose p,.cw-prose li{max-width:52em}
+.cw-prose table{width:100%;border-collapse:collapse;margin:14px 0 18px;font-size:.94rem}
+.cw-prose th{background:var(--cw-bg-2);color:var(--cw-navy);text-align:left;padding:9px 10px;font-weight:700}
+.cw-prose td{padding:8px 10px;border-bottom:1px solid var(--cw-line);vertical-align:top}
+.cw-prose code{background:var(--cw-bg-2);padding:1px 6px;border-radius:6px;font-size:.9em}
+.cw-prose pre{background:var(--cw-code-bg);color:#e6edff;padding:14px 16px;border-radius:var(--cw-radius-sm);overflow:auto;font-size:.88rem}
+.cw-prose pre code{background:none;padding:0;color:inherit}
+figure{margin:18px 0 22px}
+figure img{border-radius:var(--cw-radius-sm);border:1px solid var(--cw-line)}
+figcaption{font-size:.88rem;color:var(--cw-muted);margin-top:6px}
+.cw-figrow{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cw-step{position:relative;border:1px solid var(--cw-line);border-radius:var(--cw-radius-sm);padding:6px 22px 14px 70px;margin:18px 0;background:#fbfcfe}
+.cw-step__n{position:absolute;left:18px;top:20px;width:36px;height:36px;border-radius:50%;background:var(--cw-grad);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center}
+.cw-step h3{margin-top:18px}
+.cw-note,.cw-warn,.cw-tip{border-radius:var(--cw-radius-sm);padding:12px 16px 12px 18px;margin:16px 0;border-left:5px solid}
+.cw-note{background:#eef5ff;border-color:var(--cw-accent)}
+.cw-tip{background:#f1fbf4;border-color:#22a04b}
+.cw-warn{background:var(--cw-warn-bg);border-color:var(--cw-warn)}
+.cw-warn strong:first-child{color:var(--cw-warn)}
+.cw-check{list-style:none;padding-left:0}
+.cw-check li{padding-left:30px;position:relative;margin:6px 0}
+.cw-check li::before{content:"";position:absolute;left:2px;top:4px;width:16px;height:16px;border:2px solid var(--cw-accent);border-radius:4px}
+aside{position:sticky;top:20px;display:flex;flex-direction:column;gap:20px}
+.cw-facts,.cw-toc,.cw-download{background:var(--cw-surface);border-radius:var(--cw-radius);padding:22px;box-shadow:0 10px 30px rgba(11,42,99,.05)}
+.cw-facts h4,.cw-toc h4,.cw-download h4{margin:0 0 12px;color:var(--cw-navy);font-size:1rem}
+.cw-facts dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:.9rem}
+.cw-facts dt{color:var(--cw-muted)}
+.cw-facts dd{margin:0;font-weight:600}
+.cw-toc ol{margin:0;padding-left:20px;font-size:.92rem}
+.cw-toc li{margin:4px 0}
+.cw-toc a{text-decoration:none;color:var(--cw-ink)}
+.cw-toc a:hover{color:var(--cw-accent)}
+.cw-download{background:var(--cw-navy);color:#fff}
+.cw-download h4{color:#fff}
+.cw-download ul{list-style:none;margin:0 0 4px;padding:0;font-size:.9rem}
+.cw-download li{margin:6px 0}
+.cw-download a{color:#bfe1ff}
+.cw-btn{display:inline-block;background:var(--cw-grad);color:#fff!important;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px;margin-top:10px}
+.cw-license{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.cw-license > div{border:1px solid var(--cw-line);border-radius:var(--cw-radius-sm);padding:6px 18px}
+.cw-license h4{margin:12px 0 4px}
+.cw-disclaimer{font-size:.85rem;color:var(--cw-muted);border-top:1px solid var(--cw-line);margin-top:34px;padding-top:14px}
+.cw-footer{text-align:center;color:var(--cw-muted);font-size:.85rem;margin-top:30px}
+@media screen and (max-width:900px){.cw-article__layout{grid-template-columns:1fr}aside{position:static;order:-1}.cw-figrow,.cw-license{grid-template-columns:1fr}.cw-prose{padding:8px 20px 26px}}
+
+/* Druck / PDF */
+@page{size:A4;margin:14mm 13mm 16mm}
+@media print{
+  body{background:#fff;font-size:10.5pt}
+  .cw-article{padding:0;max-width:none}
+  .cw-article__head,.cw-prose,.cw-facts,.cw-toc,.cw-download{box-shadow:none}
+  .cw-article__head{border:1px solid var(--cw-line);padding:22px 26px}
+  .cw-article__layout{display:flex;flex-direction:column;margin-top:14px}
+  aside{order:-1}
+  figure img{max-height:88mm;width:auto;max-width:100%;margin:0 auto}
+  .cw-figrow figure img{max-height:70mm}
+  .cw-step{padding:2px 16px 8px 58px}
+  .cw-step__n{left:12px;top:14px}
+  aside{position:static;display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:10px}
+  .cw-download{grid-column:1 / -1;background:#fff;color:var(--cw-ink);border:1px solid var(--cw-line)}
+  .cw-download h4{color:var(--cw-navy)} .cw-download a{color:var(--cw-accent)}
+  .cw-btn{display:none}
+  .cw-prose{padding:0}
+  .cw-prose h2{break-after:avoid;break-inside:avoid;margin-top:26px}
+  .cw-prose h3{break-after:avoid}
+  figure,table,.cw-warn,.cw-note,.cw-tip,.cw-license{break-inside:avoid}
+  .cw-schaltplan + figure img{max-height:none;width:100%}
+  .cw-hero img{max-height:80mm;width:100%;object-fit:cover}
+  .cw-pagebreak{break-before:page}
+  a{text-decoration:none}
+  .cw-schaltplan{break-before:page}
+}
+</style>
+</head>
+<body>
+<!-- ===== Artikelinhalt (für Joomla ab hier kopieren) ===== -->
+<article class="cw-article">
+
+  <header class="cw-article__head">
+    <p class="cw-eyebrow">Projekt · Elektronik · Smart Home</p>
+    <h1 class="cw-article__title">Radio Lala – Internetradio mit CYD</h1>
+    <p class="cw-lead">Ein Internetradio zum Nachbauen: Touchdisplay, zehn Senderspeicher, Stereo-Lautsprecher, ein großer Ein/Aus-Taster und die komplette Steuerung über Home Assistant. Herz des Radios ist das günstige „Cheap Yellow Display“ mit ESP32.</p>
+    <span class="cw-status">Fertig &amp; täglich im Einsatz</span>
+    <div class="cw-tags"><span>ESP32-2432S028R</span><span>MAX98357A</span><span>I²S-Audio</span><span>MQTT</span><span>Home Assistant</span><span>3D-Druck</span></div>
+    <figure class="cw-hero"><img src="bilder/radio_lautsprecher.jpg" alt="Das fertige Radio Lala mit zwei Lautsprechern"></figure>
+  </header>
+
+  <div class="cw-article__layout">
+
+    <div class="cw-prose">
+
+      <h2 id="idee"><span class="cw-num">01 · Die Idee</span>Ein Radio für Irmgard</h2>
+      <p>Meine Frau wollte ein einfaches Radio für die Küche: einschalten, Lieblingssender läuft, fertig. Ich wollte, dass es sich außerdem in unser Home Assistant einfügt, also auch per Handy oder Automation steuerbar ist. Herausgekommen ist „Radio Lala“.</p>
+      <p>Die Grundlage ist das CYD-Internetradio von <strong>Charles Geiser</strong> (<a href="https://www.dodeka.ch">dodeka.ch</a>). Ich habe es um MQTT, Home-Assistant-Anbindung, eine Einrichtungsseite, einen Ein/Aus-Taster und Stereo-Ton erweitert und so lange an der Stabilität gefeilt, bis es auch im Dauerbetrieb nicht mehr abstürzt.</p>
+      <p>Diese Anleitung zeigt Schritt für Schritt, wie du das Radio nachbaust. Theorie gibt es nur dort, wo sie beim Bauen hilft.</p>
+
+      <h2 id="funktionen"><span class="cw-num">02 · Funktionen</span>Was das Radio kann</h2>
+      <ul>
+        <li><strong>Touchbedienung:</strong> Sender wählen, Lautstärke, Stummschalten, Startsender speichern.</li>
+        <li><strong>Anzeige:</strong> Uhrzeit und Datum, Sendername, Interpret und Titel.</li>
+        <li><strong>10 Senderspeicher</strong>, änderbar im Browser und in Home Assistant.</li>
+        <li><strong>Ein/Aus-Taster</strong> an der Front.</li>
+        <li><strong>Stereo</strong> über zwei kleine Verstärkermodule, direkt an zwei Lautsprechern.</li>
+        <li><strong>Einrichtung ohne Programmieren:</strong> WLAN und MQTT werden beim ersten Start im Handy-Browser eingetragen.</li>
+        <li><strong>Home Assistant:</strong> Das Radio erscheint von selbst als Gerät (MQTT-Discovery).</li>
+        <li><strong>Robust:</strong> Nach einem Neustart läuft das Radio mit Sender, Lautstärke und Ein/Aus-Zustand wie vorher weiter.</li>
+      </ul>
+
+      <h2 id="stueckliste"><span class="cw-num">03 · Stückliste</span>Was du brauchst</h2>
+      <table>
+        <thead><tr><th>Anz.</th><th>Teil</th><th>Hinweis</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>ESP32-2432S028R („Cheap Yellow Display“, CYD)</td><td>2,8"-Touchdisplay; Version mit USB-C oder Micro-USB</td></tr>
+          <tr><td>2</td><td>MAX98357A I²S-Verstärkermodul</td><td>je ein Modul pro Kanal (links / rechts)</td></tr>
+          <tr><td>2</td><td>Lautsprecher 4–8 Ω, ab 3 W</td><td>z.&nbsp;B. kleine Regallautsprecher</td></tr>
+          <tr><td>1</td><td>AC/DC-Netzteilmodul 230 V → 5 V, mind. 2 A</td><td>kommt ins Gehäuse; alternativ ein Steckernetzteil 5 V / 3 A (siehe Sicherheit)</td></tr>
+          <tr><td>1</td><td>Taster (Schließer), Frontmontage</td><td>bei mir ein gelber Druckknopf</td></tr>
+          <tr><td>1</td><td>Widerstand 10 kΩ</td><td>Pull-down für den Taster</td></tr>
+          <tr><td>1</td><td>Widerstand 560 kΩ</td><td>Kanalwahl rechts</td></tr>
+          <tr><td>1</td><td>Widerstand 180 kΩ</td><td>Kanalwahl links</td></tr>
+          <tr><td>1</td><td>Lochrasterplatine, ca. 5 × 7 cm</td><td>für Netzteil und Verstärker</td></tr>
+          <tr><td>1</td><td>Netzkabel mit Stecker, Zugentlastung</td><td>nur beim eingebauten Netzteil</td></tr>
+          <tr><td>–</td><td>Kabel für die CYD-Stecker (JST 1,25 mm)</td><td>liegen dem CYD meist bei</td></tr>
+          <tr><td>–</td><td>Kupferlackdraht oder dünne Litze (0,1–0,25 mm²)</td><td>für die Lötpunkte am CYD</td></tr>
+          <tr><td>–</td><td>Lautsprecherkabel, Steckverbinder, Schrumpfschlauch</td><td></td></tr>
+          <tr><td>1</td><td>Gehäuse aus dem 3D-Drucker</td><td>STL-Dateien im Download</td></tr>
+        </tbody>
+      </table>
+      <h3>Werkzeug</h3>
+      <ul>
+        <li>Lötkolben mit feiner Spitze, Lötzinn, Flussmittel, Entlötlitze</li>
+        <li>Pinzette, Seitenschneider, Abisolierzange, Lupe</li>
+        <li>Multimeter</li>
+        <li>PC mit Arduino IDE und USB-Kabel</li>
+        <li>3D-Drucker (oder einen Druckdienst)</li>
+      </ul>
+
+      <h2 id="sicherheit"><span class="cw-num">04 · Sicherheit</span>Zuerst das Wichtigste</h2>
+      <div class="cw-warn">
+        <p><strong>Achtung, 230 V!</strong> In meinem Radio sitzt das Netzteil offen im Gehäuse. Teile dieser Platine führen Netzspannung, Berührung kann tödlich sein.</p>
+        <ul>
+          <li>Arbeite am Netzteil nur, wenn der Netzstecker gezogen ist.</li>
+          <li>Kabel zugentlastet einführen, Netzteil fest montieren, 230-V-Seite gegen Berührung abdecken.</li>
+          <li>Das Gehäuse muss geschlossen sein, bevor du den Stecker einsteckst.</li>
+          <li>Wenn du dir bei Netzspannung nicht sicher bist: Nimm ein fertiges <strong>Steckernetzteil 5 V / 3 A</strong>. Elektrisch ist das Radio dann genau gleich, nur ohne 230 V im Gehäuse.</li>
+        </ul>
+      </div>
+      <div class="cw-warn"><strong>Netzteil und USB nie gleichzeitig benutzen!</strong> Die 5 V vom Netzteil werden an der USB-Seite des CYD eingespeist. Zum Programmieren per USB also immer zuerst das Netzteil vom Strom trennen.</div>
+
+      <h2 id="bau"><span class="cw-num">05 · Schritt für Schritt</span>So baust du das Radio</h2>
+
+      <div class="cw-step"><span class="cw-step__n">1</span>
+        <h3>Firmware aufspielen und CYD testen</h3>
+        <p>Bevor du lötest, prüfe, ob das CYD funktioniert. Dazu spielst du gleich die Radio-Firmware auf:</p>
+        <ol>
+          <li><strong>Arduino IDE 2.x</strong> installieren.</li>
+          <li><em>Datei → Einstellungen → Zusätzliche Boardverwalter-URLs:</em><br><code>https://espressif.github.io/arduino-esp32/package_esp32_index.json</code></li>
+          <li><em>Werkzeuge → Board → Boardverwalter:</em> „esp32“ von Espressif installieren (getestet: 3.3.12).</li>
+          <li>Die Bibliotheken aus der Tabelle unten installieren (Abschnitt <a href="#danke">Danke</a>).</li>
+          <li>Den Projektordner <code>CYD_InternetRadio</code> öffnen.</li>
+          <li><em>Werkzeuge:</em> Board „ESP32 Dev Module“, Partition Scheme „Huge APP (3MB No OTA/1MB SPIFFS)“, richtigen COM-Port wählen.</li>
+          <li><strong>Hochladen.</strong></li>
+        </ol>
+        <p>Nach dem Neustart erscheint auf dem Display die Einrichtungsanleitung. Dann sind Display und ESP32 in Ordnung. Die Einrichtung selbst machst du erst später (Abschnitt <a href="#inbetriebnahme">Inbetriebnahme</a>).</p>
+        <div class="cw-tip"><strong>Tipp:</strong> Lässt sich nichts hochladen, beim Start „Uploading…“ die Taste <em>BOOT</em> auf der Rückseite gedrückt halten. Und ein USB-Kabel nehmen, das Daten überträgt, nicht nur ein Ladekabel.</div>
+      </div>
+
+      <div class="cw-step"><span class="cw-step__n">2</span>
+        <h3>RGB-LED auslöten</h3>
+        <p>Auf dem CYD sind fast alle Pins belegt. Für den Ton brauchen wir noch einen freien Pin, und den holen wir uns von der RGB-LED (LED1) auf der Rückseite. Die rote LED hängt an <strong>GPIO 4</strong>. Damit die LED das Tonsignal nicht stört (und nicht im Takt flackert), wird sie ausgelötet.</p>
+        <figure>
+          <img src="bilder/led_gpio4.jpg" alt="Rückseite des CYD: LED1 ausgelötet, Draht am GPIO-4-Pad">
+          <figcaption>Gelber Kreis: Platz der ausgelöteten LED1. Roter Kreis: das Pad für GPIO 4 mit dem angelöteten (gelben) Draht.</figcaption>
+        </figure>
+        <ul>
+          <li>Etwas Flussmittel auf die Lötstellen geben.</li>
+          <li>Mit viel Zinn an der Spitze die Pads einer Seite gleichzeitig erwärmen und die LED mit der Pinzette leicht anheben, dann die andere Seite. Mit Heißluft geht es noch einfacher.</li>
+          <li>Restliches Zinn mit Entlötlitze abnehmen. Nicht zu lange heizen, sonst lösen sich die Pads.</li>
+        </ul>
+      </div>
+
+      <div class="cw-step"><span class="cw-step__n">3</span>
+        <h3>Lötpunkt 1: Draht an GPIO 4</h3>
+        <p>An das markierte Pad (roter Kreis im Foto oben) lötest du einen dünnen Draht. Er wird später zum Anschluss <strong>LRC</strong> der beiden Verstärker. Den Draht mit einem Tropfen Heißkleber auf der Platine festlegen, damit das Pad keine Zugkraft abbekommt.</p>
+      </div>
+
+      <div class="cw-step"><span class="cw-step__n">4</span>
+        <h3>Lötpunkt 2: +5 V an D1</h3>
+        <p>Damit das Radio ohne USB-Kabel läuft, werden die 5 V vom Netzteil direkt neben der USB-Buchse eingespeist: am Anschluss der Diode <strong>D1</strong>, der zur USB-Buchse zeigt.</p>
+        <figure>
+          <img src="bilder/plus5v_d1.jpg" alt="Roter Draht an D1 neben der USB-C-Buchse">
+          <figcaption>Gelb: Diode D1. Rot: der Lötpunkt für +5 V (roter Draht).</figcaption>
+        </figure>
+        <p>Für die Masse brauchst du keinen weiteren Lötpunkt: GND liegt an den Steckern P3 und CN1.</p>
+        <div class="cw-tip"><strong>Prüfen:</strong> Netzteil anschließen und mit dem Multimeter zwischen dem neuen Draht und GND messen: knapp 5 V. Das Display muss angehen.</div>
+      </div>
+
+      <div class="cw-step"><span class="cw-step__n">5</span>
+        <h3>Netzteil und Verstärker auf der Lochrasterplatine</h3>
+        <p>Netzteilmodul und die beiden MAX98357A kommen gemeinsam auf eine Lochrasterplatine. Die Verstärker stehen aufrecht auf Stiftleisten.</p>
+        <figure>
+          <img src="bilder/netzteil_verstaerker.jpg" alt="AC/DC-Netzteil und zwei MAX98357A auf einer Lochrasterplatine">
+          <figcaption>Links das 230-V-Netzteilmodul, rechts die beiden Verstärkermodule auf Stiftleisten.</figcaption>
+        </figure>
+        <p>So werden die beiden Module verdrahtet:</p>
+        <table>
+          <thead><tr><th>Anschluss</th><th>MAX98357A Nr. 1 (rechts)</th><th>MAX98357A Nr. 2 (links)</th></tr></thead>
+          <tbody>
+            <tr><td>VIN</td><td colspan="2">+5 V vom Netzteil</td></tr>
+            <tr><td>GND</td><td colspan="2">GND vom Netzteil</td></tr>
+            <tr><td>SD</td><td><strong>560 kΩ</strong> nach +5 V</td><td><strong>180 kΩ</strong> nach +5 V</td></tr>
+            <tr><td>GAIN</td><td colspan="2">offen lassen (9 dB)</td></tr>
+            <tr><td>BCLK, LRC, DIN</td><td colspan="2">beide Module parallel, siehe Schritt 7</td></tr>
+            <tr><td>+ / −</td><td>rechter Lautsprecher</td><td>linker Lautsprecher</td></tr>
+          </tbody>
+        </table>
+        <div class="cw-note"><strong>Warum zwei Widerstände?</strong> Der Widerstand am Pin SD sagt jedem Modul, welchen Kanal es spielen soll. Ohne Widerstand spielen beide Mono. Mehr musst du dazu nicht wissen.</div>
+        <div class="cw-warn"><strong>Lautsprecherausgänge nie mit GND verbinden!</strong> Die Ausgänge + und − sind beide „heiß“ (Brückenschaltung). Jeder Lautsprecher kommt nur an „sein“ Modul.</div>
+      </div>
+
+      <div class="cw-step"><span class="cw-step__n">6</span>
+        <h3>Ein/Aus-Taster anschließen</h3>
+        <p>Der Taster schaltet das Radio ein und aus (umgeschaltet wird beim Loslassen). Er sitzt an <strong>GPIO 35</strong> (Stecker P3). Dieser Pin hat keinen eingebauten Pull-Widerstand, deshalb gehört ein <strong>10-kΩ-Widerstand von GPIO 35 nach GND</strong> dazu.</p>
+        <div class="cw-figrow">
+          <figure><img src="bilder/taster.jpg" alt="Taster im Gehäuse, Rückansicht"><figcaption>Der Taster von innen.</figcaption></figure>
+          <div>
+            <pre><code>3,3 V ──[ Taster ]──┬── GPIO 35
+                    │
+                 [10 kΩ]
+                    │
+                   GND</code></pre>
+            <ul>
+              <li>Ein Anschluss des Tasters an <strong>3,3 V</strong> (Stecker CN1).</li>
+              <li>Der andere an <strong>GPIO 35</strong> (Stecker P3).</li>
+              <li>10 kΩ zwischen GPIO 35 und GND. Am einfachsten direkt am Taster anlöten und mit Schrumpfschlauch isolieren.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="cw-step"><span class="cw-step__n">7</span>
+        <h3>Alles verbinden</h3>
+        <table>
+          <thead><tr><th>Vom CYD</th><th>Signal</th><th>Zu</th></tr></thead>
+          <tbody>
+            <tr><td>Pad GPIO 4 (ehem. LED1)</td><td>WS / LRC</td><td>LRC an beiden Verstärkern</td></tr>
+            <tr><td>GPIO 27 (Stecker CN1)</td><td>BCLK</td><td>BCLK an beiden Verstärkern</td></tr>
+            <tr><td>GPIO 22 (Stecker P3)</td><td>DATA</td><td>DIN an beiden Verstärkern</td></tr>
+            <tr><td>GND (P3 oder CN1)</td><td>Masse</td><td>GND Netzteil / Verstärker</td></tr>
+            <tr><td>Draht an D1</td><td>+5 V</td><td>+5 V Netzteil</td></tr>
+            <tr><td>3,3 V (CN1)</td><td>Taster</td><td>Taster, Anschluss 1</td></tr>
+            <tr><td>GPIO 35 (P3)</td><td>Taster</td><td>Taster, Anschluss 2 + 10 kΩ nach GND</td></tr>
+          </tbody>
+        </table>
+        <div class="cw-warn"><strong>Finger weg von GPIO 21!</strong> Der vierte Pin am Stecker P3 steuert die Hintergrundbeleuchtung des Displays. Dort darf nichts angeschlossen werden.</div>
+        <p>Die drei I²S-Leitungen möglichst kurz halten (unter 20 cm) und nicht direkt neben den 230-V-Leitungen verlegen.</p>
+        <figure>
+          <img src="bilder/aufbau_offen.jpg" alt="Probeaufbau mit Netzteil, Verstärkern und Kabeln">
+          <figcaption>Probeaufbau vor dem Einbau: erst testen, dann einbauen.</figcaption>
+        </figure>
+      </div>
+
+      <div class="cw-step"><span class="cw-step__n">8</span>
+        <h3>Gehäuse drucken und einbauen</h3>
+        <p>Das Gehäuse besteht aus drei Teilen: Basis, Rückwand und ein kleiner Deckel für die USB-Öffnung. Die STL-Dateien und das FreeCAD-Modell findest du im Download. Gedruckt habe ich mit <strong>100 % Füllung</strong>, das macht das Gehäuse schwer und stabil.</p>
+        <ul>
+          <li>CYD in die Front einsetzen und verschrauben.</li>
+          <li>Taster einsetzen, Netzteil-/Verstärkerplatine fest montieren.</li>
+          <li>Netzkabel mit Zugentlastung einführen, Lautsprecherkabel nach außen führen.</li>
+          <li>Rückwand aufschrauben. Den USB-Deckel kannst du zum Programmieren abnehmen.</li>
+        </ul>
+        <figure><img src="bilder/radio_fertig.jpg" alt="Das fertige Radio auf der Fensterbank"><figcaption>Fertig eingebaut: Radio Lala in der Küche.</figcaption></figure>
+        <p>Die Frontblende mit Schmetterlingen ist ein bedruckter Aufkleber. Hier kannst du gestalten, was dir gefällt.</p>
+      </div>
+
+      <div class="cw-tip"><strong>Optional: externe WLAN-Antenne.</strong> In meinem Radio habe ich zusätzlich eine externe Antenne mit SMA-Buchse nachgerüstet, Bei gutem WLAN-Empfang ist sie nicht nötig.</div>
+
+      <h2 id="schaltplan" class="cw-schaltplan"><span class="cw-num">06 · Schaltplan</span>Der komplette Schaltplan</h2>
+      <figure>
+        <img src="bilder/schaltplan.svg" alt="Schaltplan Radio Lala mit CYD, Netzteil, zwei MAX98357A und Taster">
+        <figcaption>Schaltzeichen nach DIN EN 60617. S1 ist ein Taster (Schließer), kein Schalter.</figcaption>
+      </figure>
+
+      <h2 id="inbetriebnahme"><span class="cw-num">07 · Inbetriebnahme</span>Das erste Einschalten</h2>
+      <h3>WLAN und MQTT einrichten</h3>
+      <ol>
+        <li>Radio einstecken. Auf dem Display erscheint die Einrichtungsanleitung.</li>
+        <li>Mit dem Handy das WLAN <strong><code>AutoConnectAP</code></strong> verbinden.</li>
+        <li>Im Browser <strong><code>http://192.168.4.1</code></strong> öffnen.</li>
+        <li>Dein WLAN wählen (nur 2,4 GHz), Passwort eingeben.</li>
+        <li>Gerätename eintragen, z.&nbsp;B. <code>Kueche Radio</code> (Umlaute besser vermeiden).</li>
+        <li>Für Home Assistant: Adresse des MQTT-Brokers, Port <code>1883</code>, Benutzer und Passwort. Ohne Home Assistant einfach leer lassen.</li>
+        <li><strong>Absenden.</strong> Das Radio startet neu und verbindet sich mit deinem WLAN.</li>
+      </ol>
+      <h3>Erster Test</h3>
+      <ul class="cw-check">
+        <li>Display zeigt Uhrzeit, Datum und den ersten Sender.</li>
+        <li>Taster drücken: Ton kommt aus beiden Lautsprechern.</li>
+        <li>Lautstärke-Regler am Display funktioniert.</li>
+        <li>Sender vor/zurück funktioniert, Titel werden angezeigt.</li>
+        <li>Taster erneut drücken: Radio geht aus, Display wird dunkel.</li>
+        <li>In Home Assistant erscheint unter <em>Einstellungen → Geräte → MQTT</em> das neue Gerät.</li>
+      </ul>
+      <h3>Sender anpassen</h3>
+      <p>Die IP-Adresse des Radios steht in der Geräteliste deines Routers oder in Home Assistant unter <em>Diagnose</em>. Rufe sie im Browser auf: Dort kannst du die zehn Sender, MQTT und WLAN ändern. Das Radio spielt <strong>MP3-Streams</strong>. Passende Adressen findest du z.&nbsp;B. auf <a href="https://www.radio-browser.info">radio-browser.info</a>.</p>
+
+      <h2 id="bedienung"><span class="cw-num">08 · Bedienung</span>Im Alltag</h2>
+      <table>
+        <thead><tr><th>Element</th><th>Funktion</th></tr></thead>
+        <tbody>
+          <tr><td>Taster an der Front</td><td>Ein / Aus</td></tr>
+          <tr><td><code>&lt;</code> <code>&gt;</code></td><td>vorheriger / nächster Sender</td></tr><tr><td><code>&lt;&lt;</code> <code>&gt;&gt;</code></td><td>erster / letzter belegter Senderspeicher</td></tr>
+          <tr><td>Schieberegler</td><td>Lautstärke</td></tr>
+          <tr><td><code>store</code></td><td>aktuellen Sender und Lautstärke als Startwert speichern</td></tr>
+          <tr><td><code>recall</code></td><td>gespeicherten Startwert wieder aufrufen</td></tr>
+          <tr><td>Home Assistant</td><td>Ein/Aus, Lautstärke, Stumm, Senderwahl, Sender bearbeiten, Titelanzeige</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="fehlersuche"><span class="cw-num">09 · Fehlersuche</span>Wenn's nicht klappt</h2>
+      <table>
+        <thead><tr><th>Problem</th><th>Lösung</th></tr></thead>
+        <tbody>
+          <tr><td>Kein Ton</td><td>LRC-Draht an GPIO 4 prüfen, BCLK/DIN nicht vertauscht? 5 V an VIN der Verstärker messen.</td></tr>
+          <tr><td>Nur ein Lautsprecher spielt</td><td>Widerstand am SD-Pin des stummen Moduls prüfen.</td></tr>
+          <tr><td>Beide spielen dasselbe (Mono)</td><td>SD-Widerstände fehlen oder sind falsch (560 kΩ rechts, 180 kΩ links).</td></tr>
+          <tr><td>Display bleibt dunkel</td><td>Ist etwas an GPIO 21 angeschlossen? Entfernen.</td></tr>
+          <tr><td>Taster reagiert nicht oder schaltet wild</td><td>10-kΩ-Widerstand nach GND fehlt.</td></tr>
+          <tr><td>Radio hängt in der Einrichtung</td><td>WLAN nur 2,4 GHz? Nach 5 Minuten ohne Eingabe startet das Radio neu und versucht es erneut.</td></tr>
+          <tr><td>Sender spielt nicht</td><td>Nur MP3-Streams funktionieren, AAC nicht. Adresse im Browser testen.</td></tr>
+          <tr><td>Kurzes Knacken ab und zu</td><td>Harmlos: ein kaputtes Datenpaket im Stream wird übersprungen.</td></tr>
+        </tbody>
+      </table>
+      <p>In Home Assistant zeigt der Sensor <strong>„Letzter Neustart“</strong> den Grund für den letzten Neustart an, bei einem Absturz auch die Programmstelle. Das hilft bei der Fehlersuche sehr.</p>
+
+      <h2 id="danke" class="cw-pagebreak"><span class="cw-num">10 · Danke</span>Auf den Schultern von Riesen</h2>
+      <p>Ohne die Arbeit anderer gäbe es dieses Radio nicht. Mein herzlicher Dank geht an:</p>
+      <table>
+        <thead><tr><th>Projekt / Bibliothek</th><th>Autor</th><th>Wofür</th></tr></thead>
+        <tbody>
+          <tr><td><a href="https://www.dodeka.ch">CYD Internet Radio</a>, ESP32AutoConnect, UiComponents</td><td>Charles Geiser</td><td>die Grundlage des ganzen Projekts</td></tr>
+          <tr><td><a href="https://github.com/pschatzmann/arduino-audio-tools">arduino-audio-tools</a> (0.9.6)</td><td>Phil Schatzmann</td><td>Stream empfangen, Lautstärke, I²S-Ausgabe</td></tr>
+          <tr><td><a href="https://github.com/pschatzmann/arduino-libhelix">arduino-libhelix</a> (0.1)</td><td>Phil Schatzmann</td><td>MP3-Decoder</td></tr>
+          <tr><td><a href="https://github.com/lovyan03/LovyanGFX">LovyanGFX</a> (1.2.x)</td><td>lovyan03</td><td>Display und Touch</td></tr>
+          <tr><td><a href="https://github.com/ESP32Async/ESPAsyncWebServer">ESPAsyncWebServer</a> (3.12) und <a href="https://github.com/ESP32Async/AsyncTCP">AsyncTCP</a> (3.5)</td><td>ESP32Async</td><td>Webseiten des Radios</td></tr>
+          <tr><td><a href="https://github.com/knolleary/pubsubclient">PubSubClient</a> (2.8)</td><td>Nick O'Leary</td><td>MQTT</td></tr>
+          <tr><td><a href="https://arduinojson.org">ArduinoJson</a> (7.x)</td><td>Benoit Blanchon</td><td>Home-Assistant-Discovery</td></tr>
+          <tr><td><a href="https://github.com/espressif/arduino-esp32">Arduino-ESP32</a> (3.3.12)</td><td>Espressif</td><td>WLAN, Speicher, Grundsystem</td></tr>
+        </tbody>
+      </table>
+      <p>Anregungen für das WLAN-Portal kamen von <a href="https://github.com/alanswx/ESPAsyncWiFiManager">ESPAsyncWiFiManager</a> (alanswx), <a href="https://randomnerdtutorials.com/esp32-wi-fi-manager-asyncwebserver">Random Nerd Tutorials</a> und <a href="https://github.com/aliffathoni/ESPAutoWifi">ESPAutoWifi</a> (aliffathoni). Die Schriften mit Umlauten entstanden mit <a href="https://github.com/KrisKasprzak/FontConvert">FontConvert</a> (Kris Kasprzak). Die Pinbelegung des CYD ist in der <a href="https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display">CYD-Community</a> (Brian Lough) hervorragend dokumentiert.</p>
+      <p>Für die Bibliotheken gelten jeweils deren eigene Lizenzen.</p>
+
+      <h2 id="lizenz"><span class="cw-num">11 · Lizenz</span>Was du damit machen darfst</h2>
+      <div class="cw-license">
+        <div>
+          <h4>Erlaubt</h4>
+          <ul>
+            <li>Nachbauen für dich, deine Familie und Freunde</li>
+            <li>Anpassen und verbessern</li>
+            <li>Gehäuse drucken und verändern</li>
+            <li>Verlinken und weiterempfehlen</li>
+          </ul>
+        </div>
+        <div>
+          <h4>Nur mit meiner Zustimmung</h4>
+          <ul>
+            <li>Verkauf von Geräten oder Bausätzen</li>
+            <li>Veröffentlichung dieser Anleitung oder der Fotos an anderer Stelle</li>
+            <li>Verkauf der Gehäusedateien</li>
+          </ul>
+        </div>
+      </div>
+
+      <p class="cw-disclaimer">Nachbau auf eigene Gefahr. Arbeiten an Netzspannung dürfen nur von Personen durchgeführt werden, die dafür ausreichend qualifiziert sind. Ich übernehme keine Haftung für Schäden, die durch den Nachbau oder die Benutzung entstehen. Alle genannten Marken gehören ihren jeweiligen Inhabern.</p>
+    </div>
+
+    <aside>
+      <div class="cw-facts">
+        <h4>Projekt-Steckbrief</h4>
+        <dl>
+          <dt>Plattform</dt><dd>ESP32-2432S028R (CYD)</dd>
+          <dt>Audio</dt><dd>2 × MAX98357A, Stereo</dd>
+          <dt>Versorgung</dt><dd>230 V → 5 V, intern</dd>
+          <dt>Bedienung</dt><dd>Touch, Taster, Browser, Home Assistant</dd>
+          <dt>Software</dt><dd>Arduino IDE, ESP32-Core 3.3</dd>
+          <dt>Gehäuse</dt><dd>3D-Druck, FreeCAD</dd>
+          <dt>Niveau</dt><dd>Fortgeschrittene Einsteiger (SMD-Löten)</dd>
+          <dt>Bauzeit</dt><dd>ein Wochenende</dd>
+        </dl>
+      </div>
+      <nav class="cw-toc">
+        <h4>Auf dieser Seite</h4>
+        <ol>
+          <li><a href="#idee">Die Idee</a></li>
+          <li><a href="#funktionen">Funktionen</a></li>
+          <li><a href="#stueckliste">Stückliste</a></li>
+          <li><a href="#sicherheit">Sicherheit</a></li>
+          <li><a href="#bau">Schritt für Schritt</a></li>
+          <li><a href="#schaltplan">Schaltplan</a></li>
+          <li><a href="#inbetriebnahme">Inbetriebnahme</a></li>
+          <li><a href="#bedienung">Bedienung</a></li>
+          <li><a href="#fehlersuche">Fehlersuche</a></li>
+          <li><a href="#danke">Danke</a></li>
+          <li><a href="#lizenz">Lizenz</a></li>
+        </ol>
+      </nav>
+      <div class="cw-download">
+        <h4>Downloads</h4>
+        <ul>
+          <li>📄 <a href="Radio_Lala_Bauanleitung.pdf">Bauanleitung als PDF</a></li>
+          <li>🧊 <a href="downloads/Webradio-Basis.stl">Gehäuse – Basis (STL)</a></li>
+          <li>🧊 <a href="downloads/Webradio-Rueckwand.stl">Gehäuse – Rückwand (STL)</a></li>
+          <li>🧊 <a href="downloads/Webradio-USB-Deckel.stl">Gehäuse – USB-Deckel (STL)</a></li>
+          <li>📐 <a href="downloads/Webradio.FCStd">FreeCAD-Modell</a></li>
+          <li>💾 <a href="https://github.com/gaga202/Home-Assistant-Internetradio-mit-CYD">Quellcode auf GitHub</a></li>
+        </ul>
+        <a class="cw-btn" href="https://github.com/gaga202/Home-Assistant-Internetradio-mit-CYD">Zum Quellcode</a>
+      </div>
+    </aside>
+
+  </div>
+</article>
+<!-- ===== Artikelinhalt Ende ===== -->
+<p class="cw-footer">CROFT-Works · Dennis Gluth · <a href="https://www.gluth.mobi">www.gluth.mobi</a></p>
+</body>
+</html>

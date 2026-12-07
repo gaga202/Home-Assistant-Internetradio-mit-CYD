@@ -4,6 +4,8 @@ Internetradio auf dem **ESP32-2432S028R** („Cheap Yellow Display", CYD) mit To
 
 Der MP3-Stream eines Senders wird aus dem Internet geladen, auf dem ESP32 dekodiert und über I2S an einen externen DAC bzw. Verstärker ausgegeben. Interpret und Titel (ICY-Metadaten) erscheinen auf dem Display und in Home Assistant.
 
+**Nachbau:** Eine ausführliche Bauanleitung mit Fotos, Schaltplan, Stückliste und 3D-Druck-Gehäuse liegt im Ordner [Bauanleitung](Bauanleitung/) ([PDF](Bauanleitung/Radio_Lala_Bauanleitung.pdf)).
+
 Das Projekt basiert auf dem Internetradio von **Charles Geiser** (<https://www.dodeka.ch>) und der Bibliothek **arduino-audio-tools** von **Phil Schatzmann**, siehe [Danksagung](#danksagung-und-quellen).
 
 ---
