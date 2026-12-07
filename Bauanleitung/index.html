@@ -142,6 +142,7 @@ aside{position:sticky;top:20px;display:flex;flex-direction:column;gap:20px}
         <li><strong>Stereo</strong> über zwei kleine Verstärkermodule, direkt an zwei Lautsprechern.</li>
         <li><strong>Einrichtung ohne Programmieren:</strong> WLAN und MQTT werden beim ersten Start im Handy-Browser eingetragen.</li>
         <li><strong>Home Assistant:</strong> Das Radio erscheint von selbst als Gerät (MQTT-Discovery).</li>
+        <li><strong>Türklingel:</strong> Auf Befehl aus Home Assistant spielt das Radio einen Gong, auch wenn es aus oder stumm ist.</li>
         <li><strong>Robust:</strong> Nach einem Neustart läuft das Radio mit Sender, Lautstärke und Ein/Aus-Zustand wie vorher weiter.</li>
       </ul>
 
@@ -353,6 +354,7 @@ aside{position:sticky;top:20px;display:flex;flex-direction:column;gap:20px}
           <tr><td><code>store</code></td><td>aktuellen Sender und Lautstärke als Startwert speichern</td></tr>
           <tr><td><code>recall</code></td><td>gespeicherten Startwert wieder aufrufen</td></tr>
           <tr><td>Home Assistant</td><td>Ein/Aus, Lautstärke, Stumm, Senderwahl, Sender bearbeiten, Titelanzeige</td></tr>
+          <tr><td>Home Assistant, Taste <em>Türklingel</em></td><td>Gong mit 80 % Lautstärke; ein laufender Sender wird danach fortgesetzt</td></tr>
         </tbody>
       </table>
 
@@ -388,7 +390,7 @@ aside{position:sticky;top:20px;display:flex;flex-direction:column;gap:20px}
         </tbody>
       </table>
       <p>Anregungen für das WLAN-Portal kamen von <a href="https://github.com/alanswx/ESPAsyncWiFiManager">ESPAsyncWiFiManager</a> (alanswx), <a href="https://randomnerdtutorials.com/esp32-wi-fi-manager-asyncwebserver">Random Nerd Tutorials</a> und <a href="https://github.com/aliffathoni/ESPAutoWifi">ESPAutoWifi</a> (aliffathoni). Die Schriften mit Umlauten entstanden mit <a href="https://github.com/KrisKasprzak/FontConvert">FontConvert</a> (Kris Kasprzak). Die Pinbelegung des CYD ist in der <a href="https://github.com/witnessmenow/ESP32-Cheap-Yellow-Display">CYD-Community</a> (Brian Lough) hervorragend dokumentiert.</p>
-      <div class="cw-note"><p><strong>Ein besonderer Dank geht an Claude</strong> (KI-Assistent von Anthropic). Claude hat mit mir die Firmware analysiert und überarbeitet und vor allem den Fehler gefunden und behoben, der das Radio anfangs nach etwa zehn Minuten abstürzen ließ: Im MP3-Decoder (libhelix 0.1) konnte die Suche nach dem nächsten Datenblock bei einem beschädigten Paket immer wieder an derselben Stelle hängen bleiben. Diese Endlosschleife beendete der Watchdog jedes Mal mit einem Neustart. Die Korrektur steckt als eigene Decoderklasse im Sketch, die Bibliothek selbst blieb unverändert.</p><p>Außerdem hat Claude beim WLAN-Wiederverbinden, beim Watchdog, beim Wiederherstellen des Zustands nach einem Neustart, bei der Home-Assistant-Anbindung sowie bei dieser Bauanleitung und dem Schaltplan mitgearbeitet.</p></div>
+      <div class="cw-note"><p><strong>Ein besonderer Dank geht an Claude</strong> (KI-Assistent von Anthropic). Claude hat mit mir die Firmware analysiert und überarbeitet und vor allem den Fehler gefunden und behoben, der das Radio anfangs nach etwa zehn Minuten abstürzen ließ: Im MP3-Decoder (libhelix 0.1) konnte die Suche nach dem nächsten Datenblock bei einem beschädigten Paket immer wieder an derselben Stelle hängen bleiben. Diese Endlosschleife beendete der Watchdog jedes Mal mit einem Neustart. Die Korrektur steckt als eigene Decoderklasse im Sketch, die Bibliothek selbst blieb unverändert.</p><p>Später fand Claude einen zweiten Fehler in derselben Bibliothek: Sender mit 48&nbsp;kHz, zum Beispiel alle NDR-Programme, liefen etwa 8&nbsp;% zu langsam und klangen etwas zu tief. Auch diese Korrektur steckt im Sketch.</p><p>Außerdem hat Claude beim WLAN-Wiederverbinden, beim Türgong, beim Watchdog, beim Wiederherstellen des Zustands nach einem Neustart, bei der Home-Assistant-Anbindung sowie bei dieser Bauanleitung und dem Schaltplan mitgearbeitet.</p></div>
       <p>Für die Bibliotheken gelten jeweils deren eigene Lizenzen.</p>
 
       <h2 id="lizenz"><span class="cw-num">11 · Lizenz</span> Was du damit machen darfst</h2>
