@@ -1,4 +1,5 @@
 # Home-Assistant Internetradio mit CYD
+n![Radio Lala – Internetradio mit CYD](Bauanleitung/bilder/projektbild.png)
 
 Internetradio auf dem **ESP32-2432S028R** („Cheap Yellow Display", CYD) mit Touch-Bedienung, 10 Senderspeichern, Konfigurationsseite im Browser und vollständiger **Home-Assistant-Einbindung per MQTT-Autodiscovery**.
 
