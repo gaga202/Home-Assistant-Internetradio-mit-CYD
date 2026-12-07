@@ -230,6 +230,13 @@ const unsigned long MQTT_IGNORE_TIME    = 3000;   // ms nach dem Verbinden, in d
 const uint16_t      MQTT_BUFFER_SIZE    = 1280;   // Bytes, reicht für die Discovery-Nachrichten
 const unsigned long DIAG_INTERVAL       = 60000;  // ms zwischen IP/RSSI-Meldungen
 
+// --- Türklingel ---------------------------------------------------------------
+// Auf Befehl (HA-Taste "Türklingel", MQTT <basis>/bell/press oder Webseite)
+// spielt das Radio einen Gong, auch wenn es aus oder stumm ist. Ein laufender
+// Stream wird angehalten und danach mit Lautstärke und Stummschaltung wie
+// vorher fortgesetzt. Die Payload kann eine Lautstärke 1..100 enthalten.
+const int BELL_VOLUME_DEFAULT = 80;               // % wie der Schieberegler
+
 // --- Pins -------------------------------------------------------------------
 const int I2S_BCKL = GPIO_NUM_27;  // --> BCLK des DAC
 const int I2S_WSEL = GPIO_NUM_4;   // --> WSEL/LRC des DAC (Pad der roten RGB-LED, siehe oben)
@@ -277,6 +284,7 @@ bool          audioRunning   = false;  // Audio-Kette gestartet (begin() ohne en
 unsigned long streamLastData = 0;  // Zeitpunkt der letzten Audiodaten
 int           streamRetries  = 0;  // Neustarts seit den letzten Daten
 bool          streamFailed   = false;  // aufgegeben, bis der Sender neu gewählt wird
+int           bellRequest    = 0;      // > 0: Gong mit dieser Lautstärke (%) spielen
 
 // --- Korrigierter MP3-Decoder -------------------------------------------------
 // Fehler in libhelix 0.1 (MP3DecoderHelix::findSynchWord): Bei einer Suche ab
@@ -290,6 +298,13 @@ bool          streamFailed   = false;  // aufgegeben, bis der Sender neu gewähl
 // Abhilfe ohne Änderung der Bibliothek: findSynchWord() ist virtuell und wird
 // hier korrigiert; FixedMP3DecoderHelix setzt den korrigierten Decoder in den
 // AudioTools-Wrapper ein (dessen Member mp3 und filter sind protected).
+//
+// Zweiter Fehler in libhelix 0.1 (setInfoCallback): Der Rückverweis auf den
+// AudioTools-Wrapper wird nur gesetzt, wenn schon einer gesetzt ist
+// ("if (p_caller_ref != nullptr) p_caller_ref = caller;"). Dadurch verwirft
+// AudioTools jede Formatmeldung, und die I2S-Ausgabe bleibt auf 44,1 kHz.
+// Sender mit 48 kHz (z.B. NDR) liefen dadurch ca. 8 % zu langsam und zu tief.
+// Abhilfe: Rückverweis direkt mit setReference() setzen.
 class FixedHelixMP3 : public libhelix::MP3DecoderHelix
 {
   protected:
@@ -311,6 +326,7 @@ class FixedMP3DecoderHelix : public MP3DecoderHelix
       delete mp3;                             // vom Basiskonstruktor angelegt
       mp3 = new FixedHelixMP3();
       filter.setDecoder(mp3);
+      mp3->setReference(static_cast<MP3DecoderHelix *>(this));
     }
 };
 
@@ -402,14 +418,14 @@ enum LoopStage : uint32_t
 {
   ST_NONE, ST_BUTTON, ST_STATUS, ST_CLOCK, ST_TOUCH,
   ST_STREAM_READ, ST_STREAM_START, ST_STREAM_STOP,
-  ST_MQTT_CONNECT, ST_MQTT_LOOP, ST_DISCOVERY, ST_WEB,
+  ST_MQTT_CONNECT, ST_MQTT_LOOP, ST_DISCOVERY, ST_WEB, ST_BELL,
   ST_COUNT
 };
 static const char *const STAGE_NAMES[ST_COUNT] =
 {
   "unbekannt", "Taster", "Status", "Uhr", "Touch",
   "Stream lesen", "Stream starten", "Stream stoppen",
-  "MQTT verbinden", "MQTT empfangen", "HA-Discovery", "Webseite",
+  "MQTT verbinden", "MQTT empfangen", "HA-Discovery", "Webseite", "Türklingel",
 };
 static const uint32_t STAGE_MAGIC = 0x5A17C0DE;   // RTC-Inhalt gültig?
 RTC_NOINIT_ATTR static uint32_t rtcStage;         // aktueller Abschnitt von loop()
@@ -474,7 +490,10 @@ static void restoreRuntimeState()
   bool restart = crash || r == ESP_RST_SW;
   if (!restart || rtcState.magic != STAGE_MAGIC)
   {
-    rtcState.magic   = STAGE_MAGIC;
+    // Alle Felder mit dem Startzustand füllen: Startet das Gerät neu, bevor
+    // loop() den Zustand gespeichert hat (z.B. nach dem WLAN-Portal), dürfen
+    // keine Zufallswerte aus dem RTC-Speicher übernommen werden.
+    saveRuntimeState();
     rtcState.crashes = 0;
     return;
   }
@@ -814,6 +833,95 @@ void stopPlaying()
 }
 
 /**
+ * Spielt den Türgong: zwei abklingende Glockentöne ("Ding-Dong", E5 und C5),
+ * jeweils aus Grundton und zwei Obertönen, auf beiden Kanälen. Der Ton wird
+ * mit einer Sinustabelle, Phasenzählern und Festkomma-Abklingkurven erzeugt
+ * (gleicher Code wie beim StreamPlayerHA). Der Gong läuft über dieselbe
+ * Lautstärkeregelung wie das Radio (level wie der Schieberegler), dauert etwa
+ * 2,5 s und blockiert loop() so lange (Watchdog: 30 s).
+ */
+static void playBell(int levelPercent)
+{
+  setStage(ST_BELL);
+  const bool resume = audioRunning;  // Stream danach fortsetzen?
+  if (audioRunning) stopPlaying();
+
+  const int RATE = 44100;
+  i2s.begin(config);
+  volume.begin(config);
+  AudioInfo info(RATE, 2, 16);       // Stereo, links = rechts
+  volume.setAudioInfo(info);
+  volume.setVolume(constrain(levelPercent, 1, 100) / 100.0f);
+
+  // Sinustabelle (einmalig, 256 Werte)
+  static int16_t sine[256];
+  static bool    sineReady = false;
+  if (!sineReady)
+  {
+    for (int i = 0; i < 256; i++) sine[i] = (int16_t)(32767.0f * sinf(i * 2.0f * PI / 256.0f));
+    sineReady = true;
+  }
+
+  // Teiltöne: Frequenz, Anteil (von 1024), Abklingzeit in ms, Einsatz in ms
+  struct Partial { float freq; int32_t amp; int tauMs; int startMs; };
+  const Partial P[] =
+  {
+    { 659.25f, 1024, 700,   0 },  { 1318.5f, 400, 300,   0 },  { 1984.0f, 150, 150,   0 },  // Ding
+    { 523.25f, 1024, 900, 650 },  { 1046.5f, 400, 400, 650 },  { 1574.0f, 150, 200, 650 },  // Dong
+  };
+  const int NP = sizeof(P) / sizeof(P[0]);
+  uint32_t phase[NP] = {0}, step[NP];
+  int64_t  env[NP];                  // Hüllkurve, Q30
+  int64_t  decay[NP];                // Faktor je Sample, Q30
+  int32_t  startSample[NP];
+  for (int k = 0; k < NP; k++)
+  {
+    step[k]        = (uint32_t)(P[k].freq / RATE * 4294967296.0f);
+    env[k]         = 1LL << 30;
+    decay[k]       = (int64_t)(expf(-1000.0f / (P[k].tauMs * (float)RATE)) * (1LL << 30));
+    startSample[k] = P[k].startMs * RATE / 1000;
+  }
+
+  const int32_t TOTAL  = RATE * 2400 / 1000;   // 2,4 s Gong
+  const int32_t ATTACK = RATE * 5 / 1000;      // 5 ms Einschwingen gegen Knacken
+  int16_t buf[2 * 128];                        // 128 Stereo-Samples
+  for (int32_t n = 0; n < TOTAL; )
+  {
+    int cnt = min<int32_t>(128, TOTAL - n);
+    for (int i = 0; i < cnt; i++, n++)
+    {
+      int64_t acc = 0;
+      for (int k = 0; k < NP; k++)
+      {
+        int32_t t = n - startSample[k];
+        if (t < 0) continue;
+        int32_t s = sine[phase[k] >> 24];
+        phase[k] += step[k];
+        int64_t e = env[k];
+        if (t < ATTACK) e = e * t / ATTACK;
+        acc += (int64_t)s * P[k].amp * e >> 40;  // s * amp/1024 * e/2^30
+        env[k] = env[k] * decay[k] >> 30;
+      }
+      acc = acc * 45 / 100;                       // Reserve: zwei Töne überlappen
+      int16_t v = (int16_t)constrain(acc, -32767, 32767);
+      buf[2 * i] = v;                             // links
+      buf[2 * i + 1] = v;                         // rechts
+    }
+    volume.write((const uint8_t *)buf, cnt * 4);
+  }
+
+  // Stille nachschieben, damit der Ausklang den I2S-Puffer ganz verlässt
+  memset(buf, 0, sizeof(buf));
+  for (int i = 0; i < RATE / 4 / 128; i++) volume.write((const uint8_t *)buf, sizeof(buf));
+
+  volume.end();
+  i2s.end();
+  esp_task_wdt_reset();
+
+  if (resume) startPlaying(currentStation, currentVolume);   // Lautstärke und Stumm wie vorher
+}
+
+/**
  * Übernimmt currentStation: Anzeige und MQTT aktualisieren und, falls das
  * Radio an ist, den neuen Stream starten.
  */
@@ -1099,6 +1207,12 @@ void receivedCallback(char *topic, byte *payload, unsigned int length)
   {
     prevStation();
   }
+  else if (is(T.bellPress))
+  {
+    // HA-Taste sendet "PRESS"; eine Zahl 1..100 legt die Lautstärke fest
+    int level = atoi(msg);
+    bellRequest = (level >= 1 && level <= 100) ? level : BELL_VOLUME_DEFAULT;
+  }
   else
   {
     // <base>/slot/<nr>/<feld>/set
@@ -1261,6 +1375,13 @@ static void processWebRequests()
       if (power) switchToCurrentStation();
       else       { showCurrent(); pubStation(); setPower(true); }
     }
+  }
+
+  // Türgong testen
+  if (webReq.bell)
+  {
+    webReq.bell = false;
+    bellRequest = BELL_VOLUME_DEFAULT;
   }
 
   // MQTT-Zugang / Gerätename: speichern und neu starten
@@ -1492,6 +1613,14 @@ void loop()
   // Eingaben der Konfigurationsseite
   setStage(ST_WEB);
   processWebRequests();
+
+  // Türklingel (von MQTT oder Webseite angefordert)
+  if (bellRequest > 0)
+  {
+    int level   = bellRequest;
+    bellRequest = 0;
+    playBell(level);
+  }
 
   // Watchdog zurücksetzen
   saveRuntimeState();

@@ -40,6 +40,7 @@ Das Projekt basiert auf dem Internetradio von **Charles Geiser** (<https://www.d
 - **Einrichtungsportal**: Beim ersten Start werden WLAN, Gerätename und MQTT-Zugang im Browser eingegeben – kein Eintrag im Quelltext nötig
 - **Konfigurationsseite** `http://<IP-des-Radios>/` für Sender, MQTT und WLAN
 - **Home Assistant**: Alle Bedienelemente und Anzeigen erscheinen automatisch als Gerät (MQTT-Discovery)
+- **Türklingel**: Auf Befehl aus Home Assistant spielt das Radio einen Gong, auch wenn es aus oder stumm ist (siehe [Türklingel durchleiten](#türklingel-durchleiten))
 - Optionaler Ein/Aus-Taster
 - Robustheit: Stream-Überwachung mit automatischem Neuaufbau, Task-Watchdog, Last-Will-Verfügbarkeit in HA, Anzeige des letzten Neustartgrunds samt Programmstelle; nach einem Absturz läuft das Radio mit Sender, Lautstärke und Ein/Aus-Zustand wie vorher weiter
 
@@ -255,6 +256,7 @@ Ist ein Sender nicht erreichbar, versucht das Radio den Stream bis zu dreimal ne
 **http://&lt;IP-des-Radios&gt;/** (in Home Assistant auch über *Gerät → Besuchen*)
 
 - **Senderspeicher 1–10**: Name und Stream-URL eintragen und mit *Sender speichern* übernehmen. Ein Speicher ohne URL gilt als leer. Mit **▶** wird ein Speicher sofort abgespielt (das Radio schaltet sich dabei ein). Der aktuell laufende Speicher ist hervorgehoben.
+  - **🔔** neben *Sender speichern* spielt den Türgong zum Testen.
   - Bei einer `https://`-URL erscheint eine Warnung mit einem Knopf, der die URL auf `http://` umstellt (siehe [Fehlersuche](#fehlersuche)).
 - **MQTT / Home Assistant**: Gerätename, Broker, Port, Benutzer, Passwort. Ein leeres Passwortfeld behält das gespeicherte Passwort. Nach dem Speichern startet das Radio neu.
 - **WLAN**: *WLAN neu einrichten* löscht die WLAN-Daten. Das Radio startet dann wieder als `AutoConnectAP` (siehe [Erste Inbetriebnahme](#erste-inbetriebnahme)).
@@ -282,12 +284,39 @@ Nach dem Verbinden meldet sich das Radio **automatisch** an. Unter *Einstellunge
 | Lautstärke | Zahl 0–100 % | Lautstärke |
 | Sender | Auswahl | Liste der belegten Senderspeicher |
 | Nächster / Vorheriger Sender | Taste | Senderwechsel |
+| Türklingel | Taste | Türgong abspielen (siehe unten) |
 | Titel | Sensor | „Interpret - Titel" aus dem Stream |
 | Stream | Sensor | Sendername laut Stream |
 | IP-Adresse, WLAN-Signal, Letzter Neustart | Sensoren (Diagnose) | Zustand des Geräts |
 | Speicher 1–10 Name / URL | Text (Konfiguration) | Senderspeicher direkt in HA bearbeiten |
 
 Ist das Radio stromlos oder nicht verbunden, werden alle Entitäten als *nicht verfügbar* angezeigt (MQTT Last Will).
+
+### Türklingel durchleiten
+
+Die Taste *Türklingel* spielt einen Gong (Ding-Dong, ca. 2,4 s) mit 80 % Lautstärke:
+
+- Das Radio ist **aus**: Der Gong klingt, das Radio bleibt danach aus.
+- Das Radio **spielt**: Der Sender wird angehalten und nach dem Gong mit derselben Lautstärke fortgesetzt.
+- Das Radio ist **stumm**: Der Gong klingt trotzdem, danach bleibt es stumm.
+- In Home Assistant ändert sich am Zustand nichts.
+
+Beispiel für eine Automation. `binary_sensor.turklingel` durch die eigene Klingel ersetzen, die Entitäts-ID der Taste unter *Einstellungen → Geräte* prüfen. Mehrere Radios (z. B. auch ein StreamPlayerHA) lassen sich in derselben Aktion auflisten:
+
+```yaml
+alias: Türklingel auf dem Radio
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.turklingel
+    to: "on"
+actions:
+  - action: button.press
+    target:
+      entity_id:
+        - button.cyd_radio_turklingel
+```
+
+Eine andere Lautstärke für den Gong geht per MQTT, z. B. `mqtt.publish` mit Topic `cyd_radio/bell/press` und Inhalt `60`.
 
 ### Dashboard-Beispiel
 
@@ -366,6 +395,7 @@ Basis ist der aus dem Gerätenamen abgeleitete Name (`<basis>`, z.B. `cyd_radio`
 | `<basis>/mute/set`, `/state` | ← / → | `ON` / `OFF` |
 | `<basis>/station/set`, `/state` | ← / → | Sendername wie in der Auswahlliste |
 | `<basis>/next/press`, `<basis>/prev/press` | ← | beliebiger Inhalt = nächster/vorheriger Sender |
+| `<basis>/bell/press` | ← | Türgong; Inhalt `1` … `100` = Lautstärke in %, sonst 80 % |
 | `<basis>/title/state` | → | „Interpret - Titel" |
 | `<basis>/stream/state` | → | Sendername laut Stream |
 | `<basis>/ip/state`, `/rssi/state`, `/reset/state` | → | Diagnose |
@@ -428,6 +458,7 @@ Die vorbelegten Sender und MQTT-Standardwerte gelten nur, solange im Flash noch 
 | Display bleibt dunkel | Das Radio startet ausgeschaltet. Einschalten über Taster, HA oder ▶ auf der Webseite. |
 | Kein Ton | I2S-Verdrahtung prüfen (BCLK 27, WS 4, DIN 22, GND). Beim MAX98357A die 5-V-Versorgung prüfen. |
 | Kurze Aussetzer | WLAN-Empfang prüfen (*WLAN-Signal* in HA, besser als −70 dBm). HTTPS-URLs vermeiden. |
+| Sender mit 48 kHz (z. B. NDR) klingen etwas zu tief und zu langsam | Firmware vor Dezember 2026: Ein Fehler in libhelix 0.1 verschluckte den Wechsel der Abtastrate. Aktuelle Version aufspielen, die Korrektur steckt im Sketch (`FixedMP3DecoderHelix`). |
 | „Sender nicht erreichbar" | URL im Browser oder VLC testen. Viele Sender ändern ihre URLs gelegentlich. |
 | Keine Titelanzeige | Der Sender schickt keine ICY-Metadaten, oder die URL ist `https://` |
 | Gerät erscheint nicht in HA | Broker-Daten auf der Konfigurationsseite prüfen (Status „verbunden"?). MQTT-Integration und Discovery in HA prüfen. |

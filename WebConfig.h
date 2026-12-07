@@ -20,6 +20,7 @@ struct WebRequests
   volatile bool mqttChanged     = false;   // neue Werte in pendingMqtt -> Neustart
   volatile bool wifiReset       = false;   // WLAN-Daten löschen -> Neustart
   volatile int  playSlot        = -1;      // diesen Speicher abspielen
+  volatile bool bell            = false;   // Türgong testen (Standardlautstärke)
   Station    pendingStations[NUM_STATIONS];   // geschützt durch stationMutex
   MqttConfig pendingMqtt;
 };

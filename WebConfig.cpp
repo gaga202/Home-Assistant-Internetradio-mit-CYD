@@ -6,6 +6,7 @@
  * Routen       GET  /            Seite mit Senderspeichern, MQTT und WLAN
  *              POST /stations    Senderspeicher übernehmen
  *              POST /play        Speicher "slot" abspielen
+ *              POST /bell        Türgong testen
  *              POST /mqtt        MQTT-Zugang und Gerätename, danach Neustart
  *              POST /wifireset   WLAN-Daten löschen, danach Neustart
  */
@@ -112,6 +113,7 @@ static void handleRoot(AsyncWebServerRequest *request)
   }
   xSemaphoreGive(stationMutex);
   h += F("</table><div class=\"row\"><button type=\"submit\">Sender speichern</button>"
+         "<button type=\"submit\" formaction=\"/bell\" title=\"Türgong testen\">&#128276;</button>"
          "<span class=\"info\">Leere URL = Speicher frei. &#9654; spielt den gespeicherten Sender.</span></div>"
          "</form></section>");
 
@@ -190,6 +192,12 @@ static void handlePlay(AsyncWebServerRequest *request)
   request->redirect("/");
 }
 
+static void handleBell(AsyncWebServerRequest *request)
+{
+  webReq.bell = true;
+  request->redirect("/");
+}
+
 static void handleMqtt(AsyncWebServerRequest *request)
 {
   MqttConfig &m = webReq.pendingMqtt;
@@ -234,6 +242,7 @@ void initWebConfig(AsyncWebServer &server)
   server.on("/",          HTTP_GET,  handleRoot);
   server.on("/stations",  HTTP_POST, handleStations);
   server.on("/play",      HTTP_POST, handlePlay);
+  server.on("/bell",      HTTP_POST, handleBell);
   server.on("/mqtt",      HTTP_POST, handleMqtt);
   server.on("/wifireset", HTTP_POST, handleWifiReset);
   server.onNotFound([](AsyncWebServerRequest *r) { r->send(404, "text/plain", "Nicht gefunden"); });
